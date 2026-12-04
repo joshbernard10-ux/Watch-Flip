@@ -22,7 +22,7 @@ const pct = (n) => (n == null ? '—' : `${Math.round(n * 100)}%`);
 
 export default function App() {
   const [form, setForm] = useState({
-    q: '', brand: '', ref: '', minPrice: '', maxPrice: '', shipOut: '35', authOnly: false, hideRisky: true,
+    q: '', brand: '', ref: '', minPrice: '', maxPrice: '', shipOut: '35', authOnly: false, hideRisky: true, includeNoRef: false,
   });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -38,6 +38,7 @@ export default function App() {
       const qs = new URLSearchParams();
       for (const k of ['q', 'brand', 'ref', 'minPrice', 'maxPrice', 'shipOut']) if (form[k]) qs.set(k, form[k]);
       if (form.authOnly) qs.set('authOnly', '1');
+      if (form.includeNoRef) qs.set('includeNoRef', '1');
       const res = await fetch(`/api/search?${qs}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Search failed');
@@ -62,7 +63,7 @@ export default function App() {
       <form onSubmit={search} className="controls">
         <input className="grow" placeholder='Search, e.g. "Rolex Submariner 126610LN"' value={form.q} onChange={set('q')} />
         <input placeholder="Brand (exact)" value={form.brand} onChange={set('brand')} />
-        <input placeholder="Lock to ref #" value={form.ref} onChange={set('ref')} />
+        <input placeholder="Ref # (auto)" title="Leave blank to use the reference in your search. 126610LN = that model only; 126610 = all variants, compared separately." value={form.ref} onChange={set('ref')} />
         <input placeholder="Min $" inputMode="numeric" value={form.minPrice} onChange={set('minPrice')} />
         <input placeholder="Max $" inputMode="numeric" value={form.maxPrice} onChange={set('maxPrice')} />
         <label title="Your insured outbound shipping cost when you resell">
@@ -70,6 +71,7 @@ export default function App() {
         </label>
         <label><input type="checkbox" checked={form.authOnly} onChange={set('authOnly')} /> Auth Guarantee only</label>
         <label><input type="checkbox" checked={form.hideRisky} onChange={set('hideRisky')} /> Hide "too good to be true"</label>
+        <label title="Show listings that don't state a reference in the title. They're never used as comps."><input type="checkbox" checked={form.includeNoRef} onChange={set('includeNoRef')} /> Include listings w/o ref #</label>
         <button disabled={loading}>{loading ? 'Searching…' : 'Search'}</button>
       </form>
 
@@ -77,7 +79,11 @@ export default function App() {
 
       {data && (
         <p className="meta">
-          {rows.length} shown · {data.fetched} listings pulled. Comps are medians of <em>active asking prices</em>,
+          {data.targetRef ? <>Matching ref <strong>{data.targetRef}</strong> · </> : <>No reference found in your search, so results aren't filtered by model · </>}
+          {rows.length} shown of {data.fetched} pulled
+          {data.dropped && (data.dropped.otherModel + data.dropped.noRef + data.dropped.partsOrAccessory) > 0 && (
+            <> (dropped {data.dropped.otherModel} other models, {data.dropped.noRef} with no ref #, {data.dropped.partsOrAccessory} parts/accessories)</>
+          )}.<br /> Comps are medians of <em>active asking prices</em>,
           not sold prices — treat margins as an upper bound.
         </p>
       )}

@@ -99,7 +99,7 @@ export function analyze(items, opts = {}) {
       ...it,
       setType: type,
       bucket: compBucket(type),
-      ref: it.ref || extractRef(it.title),
+      ref: it.ref ? canonRef(it.ref) : (extractRef(it.title) ? canonRef(extractRef(it.title)) : null),
       cost: round2(it.price + (it.shipping || 0)),
     };
   });
@@ -140,4 +140,56 @@ export function analyze(items, opts = {}) {
       return { ...it, compPrice, compCount: peers.length, netProfit, roi, pctBelow, flags };
     })
     .sort((a, b) => (b.netProfit ?? -Infinity) - (a.netProfit ?? -Infinity));
+}
+
+// ---------- Reference matching ----------
+// Canonical form: uppercase, Rolex/Tudor "M" prefix dropped, separators (. / - space) unified to "-".
+export function canonRef(ref = '') {
+  return String(ref)
+    .toUpperCase()
+    .trim()
+    .replace(/^M(?=\d{5})/, '')
+    .replace(/[\s./-]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Returns a function title -> group key (or null if the title doesn't contain this reference).
+// Rules:
+//  - Separators are flexible: "5711/1A" matches "5711-1A" and "5711 1A".
+//  - "M126610LN-0001" matches 126610LN (Rolex/Tudor M prefix and -0001 dial suffix).
+//  - 126610LN never matches 126610LV or 116610LN.
+//  - A ref ending in digits ("126610") matches any letter suffix (LN, LV); each suffix becomes
+//    its own comp group, since those are different models.
+export function refMatcher(target) {
+  const canon = canonRef(target);
+  if (!canon) return null;
+  const tokens = canon.split('-').map(escapeRe);
+  const body = tokens.join('[\\s./-]?');
+  const endsInDigit = /\d$/.test(canon);
+  // After the ref: no more digits. If ref ends in a letter, no more letters either.
+  const tail = endsInDigit ? '([A-Z]{0,4})(?![A-Z0-9])' : '(?![A-Z0-9])';
+  const re = new RegExp(`(?<![A-Z0-9])M?${body}${tail}`, 'i');
+  return (title = '') => {
+    const m = String(title).toUpperCase().match(re);
+    if (!m) return null;
+    return endsInDigit && m[1] ? `${canon}${m[1]}` : canon;
+  };
+}
+
+// Listings that are parts, accessories, or not a complete genuine watch.
+const NOT_A_WATCH = new RegExp(
+  '\\b(' +
+    [
+      'box only', 'empty box', 'boxes only', 'papers only', 'card only', 'warranty card only',
+      'bracelet only', 'strap only', 'band only', 'links? only', 'clasp only', 'buckle only',
+      'dial only', 'bezel insert', 'bezel only', 'crown only', 'movement only', 'case only', 'hands only',
+      'for parts', 'parts only', 'not working', 'as is', 'homage', 'replica', 'aftermarket dial',
+    ].join('|') +
+    ')\\b',
+  'i'
+);
+export function isNotAWatch(title = '') {
+  return NOT_A_WATCH.test(title);
 }

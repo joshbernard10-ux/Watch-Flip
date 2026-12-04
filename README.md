@@ -32,7 +32,8 @@ npm test             # unit tests for the scoring logic
 
 ## Tips
 
-- Use **"Lock to ref #"** when you're hunting one model. It forces every result into one comp pool, which keeps the medians clean.
+- **Matching is by reference number.** Searching for "Rolex 126610LN" keeps only 126610LN listings, so 126610LV, 116610LN, and listings without a ref # are dropped. `M126610LN-0001` still counts as a match. Use the Ref # box to override the reference taken from your search. Enter `126610` to get every variant, and each one gets its own comps.
+- Parts and accessories (box only, bracelet only, bezel inserts, homages, for-parts listings) are always excluded.
 - The **Brand** field is an exact eBay aspect filter (`Rolex`, `Omega`, `Tudor`). Leave it blank if results look thin.
 
 ## Known limitations
