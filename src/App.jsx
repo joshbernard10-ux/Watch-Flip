@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
+// ---------- Labels ----------
 const FLAGS = {
   too_good_to_be_true: { text: 'Priced far below comps — likely fake or parts', tone: 'bad' },
   very_cheap_check: { text: 'Priced far below comps — read the listing closely', tone: 'warn' },
@@ -9,26 +10,25 @@ const FLAGS = {
   no_reference: { text: 'No reference in title', tone: 'muted' },
   set_unclear: { text: 'Box and papers not stated', tone: 'muted' },
 };
-
-const SET_LABELS = { full_set: 'Full set', box_only: 'Box only', papers_only: 'Papers only', watch_only: 'Watch only', unknown: 'Not stated' };
+const SET_LABELS = { full_set: 'Full set', box_only: 'Box only', papers_only: 'Papers only', watch_only: 'Watch only', unknown: 'Set not stated' };
 const COND_LABELS = { new: 'Unworn', excellent: 'Excellent', preowned: 'Pre-owned', fair: 'Needs work' };
 const BASIS_LABELS = { same: 'same condition', similar: 'similar condition', any: 'any condition' };
-
-const GRID_ROWS = [
-  ['full_set', 'Full set'],
-  ['partial', 'Box or papers'],
-  ['watch_only', 'Watch only'],
-];
+const GRID_ROWS = [['full_set', 'Full set'], ['partial', 'Box or papers'], ['watch_only', 'Watch only']];
 const GRID_COLS = ['new', 'excellent', 'preowned', 'fair'];
-const bucketOf = (setType) =>
-  setType === 'full_set' ? 'full_set' : setType === 'box_only' || setType === 'papers_only' ? 'partial' : 'watch_only';
-
 const EXAMPLES = ['Rolex 126610LN', 'Tudor 79030N', 'Omega 310.30.42.50.01.001', 'Rolex 124060'];
 
-const money = (n) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
-const signedMoney = (n) => (n == null ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`);
-const pct = (n) => (n == null ? '—' : `${n < 0 ? '−' : ''}${Math.abs(Math.round(n * 100))}%`);
+const SORTS = {
+  profit: { label: 'Highest profit', fn: (a, b) => (b.netProfit ?? -Infinity) - (a.netProfit ?? -Infinity) },
+  roi: { label: 'Best return', fn: (a, b) => (b.roi ?? -Infinity) - (a.roi ?? -Infinity) },
+  discount: { label: 'Biggest discount', fn: (a, b) => (b.pctBelow ?? -Infinity) - (a.pctBelow ?? -Infinity) },
+  price: { label: 'Lowest price', fn: (a, b) => a.cost - b.cost },
+};
 
+// ---------- Formatting ----------
+const money = (n) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
+const signed = (n) => (n == null ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`);
+const pct = (n) => (n == null ? '—' : `${n < 0 ? '−' : ''}${Math.abs(Math.round(n * 100))}%`);
+const bucketOf = (s) => (s === 'full_set' ? 'full_set' : s === 'box_only' || s === 'papers_only' ? 'partial' : 'watch_only');
 function median(nums) {
   const a = [...nums].sort((x, y) => x - y);
   if (!a.length) return null;
@@ -43,12 +43,21 @@ export default function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [view, setView] = useState('all');
+  const [sort, setSort] = useState('profit');
+  const [showMarket, setShowMarket] = useState(false);
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const set = (k) => (e) => {
+    const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    setForm((f) => ({ ...f, [k]: v }));
+  };
 
-  async function runSearch(f) {
+  async function runSearch(f = form) {
+    if (f.q.trim().length < 2) return;
     setLoading(true);
     setError('');
+    setFiltersOpen(false);
     try {
       const qs = new URLSearchParams();
       for (const k of ['q', 'brand', 'ref', 'minPrice', 'maxPrice', 'shipOut']) if (f[k]) qs.set(k, f[k]);
@@ -58,225 +67,302 @@ export default function App() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `Search failed (${res.status})`);
       setData(json);
+      setView('all');
     } catch (err) {
       setError(err.message);
-      setData(null);
     } finally {
       setLoading(false);
     }
   }
 
-  const onSubmit = (e) => {
-    e.preventDefault();
-    runSearch(form);
-  };
   const tryExample = (q) => {
     const f = { ...form, q, ref: '' };
     setForm(f);
     runSearch(f);
   };
 
-  const rows = (data?.results || []).filter((r) => !(form.hideRisky && r.flags.includes('too_good_to_be_true')));
+  const base = useMemo(
+    () => (data?.results || []).filter((r) => !(form.hideRisky && r.flags.includes('too_good_to_be_true'))),
+    [data, form.hideRisky]
+  );
+  const counts = {
+    all: base.length,
+    profit: base.filter((r) => r.netProfit > 0).length,
+    ag: base.filter((r) => r.authGuarantee).length,
+  };
+  const rows = useMemo(() => {
+    const v = view === 'profit' ? base.filter((r) => r.netProfit > 0) : view === 'ag' ? base.filter((r) => r.authGuarantee) : base;
+    return [...v].sort(SORTS[sort].fn);
+  }, [base, view, sort]);
 
-  // Median asking price by box/papers x condition, for the market grid.
+  const best = base.reduce((m, r) => (r.netProfit != null && (m == null || r.netProfit > m.netProfit) ? r : m), null);
+  const medianAsk = median(base.filter((r) => r.ref).map((r) => r.price));
+
   const grid = useMemo(() => {
     const cells = {};
-    for (const r of data?.results || []) {
-      if (!r.ref || !r.cond || r.flags.includes('too_good_to_be_true')) continue;
-      const key = `${bucketOf(r.setType)}|${r.cond}`;
-      (cells[key] ||= []).push(r.price);
+    for (const r of base) {
+      if (!r.ref || !r.cond) continue;
+      (cells[`${bucketOf(r.setType)}|${r.cond}`] ||= []).push(r.price);
     }
     return Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, { median: median(v), n: v.length }]));
-  }, [data]);
+  }, [base]);
 
+  const activeFilters =
+    ['brand', 'ref', 'minPrice', 'maxPrice'].filter((k) => form[k]).length + (form.authOnly ? 1 : 0) + (form.includeNoRef ? 1 : 0);
   const dropped = data?.dropped || { otherModel: 0, noRef: 0, partsOrAccessory: 0 };
   const droppedTotal = dropped.otherModel + dropped.noRef + dropped.partsOrAccessory;
-  const profitable = rows.filter((r) => r.netProfit > 0).length;
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <span className="wordmark">Watch‑Flip</span>
-        <span className="topbar-note">Active eBay US listings</span>
-      </header>
-
-      <form className="search" onSubmit={onSubmit}>
-        <div className="search-main">
-          <label className="sr-only" htmlFor="q">Search eBay watches</label>
-          <input
-            id="q"
-            className="search-input"
-            placeholder="Brand and reference, e.g. Rolex 126610LN"
-            value={form.q}
-            onChange={set('q')}
-            autoComplete="off"
-          />
-          <button className="search-button" disabled={loading || form.q.trim().length < 2}>
-            {loading ? 'Searching…' : 'Find deals'}
+    <div className="shell">
+      <header className="bar">
+        <div className="bar-inner">
+          <span className="logo">
+            <span className="logo-mark" aria-hidden="true" />
+            <span className="logo-text">Watch‑Flip</span>
+          </span>
+          <form className="searchbox" onSubmit={(e) => { e.preventDefault(); runSearch(); }} role="search">
+            <SearchIcon />
+            <label className="sr-only" htmlFor="q">Search eBay watches</label>
+            <input id="q" placeholder="Search a reference, e.g. Rolex 126610LN" value={form.q} onChange={set('q')} autoComplete="off" />
+            {form.q && (
+              <button type="button" className="clear" onClick={() => setForm((f) => ({ ...f, q: '' }))} aria-label="Clear search">×</button>
+            )}
+            <button className="go" disabled={loading || form.q.trim().length < 2}>{loading ? 'Searching' : 'Search'}</button>
+          </form>
+          <button type="button" className="filters-btn" onClick={() => setFiltersOpen(true)} aria-haspopup="dialog">
+            <SlidersIcon />
+            <span className="filters-label">Filters</span>
+            {activeFilters > 0 && <span className="count">{activeFilters}</span>}
           </button>
         </div>
+      </header>
 
-        <div className="filters">
-          <Field label="Reference" hint="Taken from your search if blank">
-            <input value={form.ref} onChange={set('ref')} placeholder="Auto" />
+      <main className="main">
+        {error && <div className="banner banner-bad" role="alert">{error}</div>}
+
+        {!data && !loading && (
+          <section className="welcome">
+            <h1>Find watches listed below what they resell for.</h1>
+            <p>Search a reference. Every matching eBay listing is priced against others with the same condition and the same box and papers.</p>
+            <div className="chips">
+              {EXAMPLES.map((q) => (
+                <button key={q} type="button" className="chip" onClick={() => tryExample(q)}>{q}</button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {loading && <Skeleton />}
+
+        {data && !loading && (
+          <>
+            <section className="summary">
+              <div className="summary-head">
+                <div>
+                  <h1 className="ref">{data.targetRef || 'All references'}</h1>
+                  <p className="sub">
+                    {base.length} matching {base.length === 1 ? 'listing' : 'listings'}
+                    {droppedTotal > 0 && `, ${droppedTotal} set aside as other models, no reference, or parts`}
+                  </p>
+                </div>
+                <button type="button" className="ghost" onClick={() => setShowMarket((s) => !s)} aria-expanded={showMarket}>
+                  {showMarket ? 'Hide market prices' : 'Market prices'}
+                </button>
+              </div>
+
+              <div className="stats">
+                <Stat label="Best deal" value={best ? signed(best.netProfit) : '—'} tone={best?.netProfit > 0 ? 'pos' : ''} />
+                <Stat label="Median asking" value={money(medianAsk)} />
+                <Stat label="Profitable" value={`${counts.profit} of ${counts.all}`} />
+                <Stat label="Guaranteed" value={`${counts.ag} of ${counts.all}`} />
+              </div>
+
+              {showMarket && (
+                <div className="market">
+                  <div className="market-scroll">
+                    <table aria-label="Median asking price by box and papers and condition">
+                      <thead>
+                        <tr><th><span className="sr-only">Box and papers</span></th>{GRID_COLS.map((c) => <th key={c}>{COND_LABELS[c]}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {GRID_ROWS.map(([b, label]) => (
+                          <tr key={b}>
+                            <th scope="row">{label}</th>
+                            {GRID_COLS.map((c) => {
+                              const cell = grid[`${b}|${c}`];
+                              return <td key={c} className={cell ? '' : 'none'}>{cell ? <>{money(cell.median)} <span className="n">{cell.n}</span></> : '—'}</td>;
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="fine">Median asking price and number of listings. These are asking prices, not sales, so treat profit as a best case.</p>
+                </div>
+              )}
+            </section>
+
+            {(data.authCheck === 'unverified' || data.authCheck === 'partial') && (
+              <div className="banner banner-warn">
+                Authenticity Guarantee couldn't be confirmed on {data.authUnverified} {data.authUnverified === 1 ? 'listing' : 'listings'}. Check those on eBay before buying.
+              </div>
+            )}
+
+            <div className="toolbar">
+              <div className="segments" role="group" aria-label="Show">
+                {[['all', 'All'], ['profit', 'Profitable'], ['ag', 'Guaranteed']].map(([k, label]) => (
+                  <button key={k} type="button" aria-pressed={view === k} className={view === k ? 'seg on' : 'seg'} onClick={() => setView(k)}>
+                    {label} <span className="seg-n">{counts[k]}</span>
+                  </button>
+                ))}
+              </div>
+              <label className="sort">
+                <span className="sr-only">Sort by</span>
+                <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                  {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {rows.length === 0 ? (
+              <div className="empty">
+                <p>No listings here. Try another tab, widen the price range, or include listings without a reference in Filters.</p>
+              </div>
+            ) : (
+              <ul className="list">
+                {rows.map((r) => <DealRow key={r.id} r={r} />)}
+              </ul>
+            )}
+          </>
+        )}
+      </main>
+
+      <FiltersSheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        form={form}
+        set={set}
+        onApply={() => runSearch()}
+        onReset={() => setForm((f) => ({ ...INITIAL, q: f.q }))}
+        canSearch={form.q.trim().length >= 2}
+      />
+    </div>
+  );
+}
+
+// ---------- Pieces ----------
+function Stat({ label, value, tone = '' }) {
+  return (
+    <div className="stat">
+      <span className="stat-label">{label}</span>
+      <span className={`stat-value ${tone}`}>{value}</span>
+    </div>
+  );
+}
+
+function DealRow({ r }) {
+  const [open, setOpen] = useState(false);
+  const tone = r.netProfit > 0 ? 'pos' : r.netProfit < 0 ? 'neg' : 'flat';
+  const risky = r.flags.some((f) => FLAGS[f]?.tone === 'bad');
+  const warn = !risky && r.flags.some((f) => FLAGS[f]?.tone === 'warn');
+  return (
+    <li className={`deal ${open ? 'open' : ''}`}>
+      <button type="button" className="deal-main" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="thumb">
+          {r.image ? <img src={r.image} alt="" loading="lazy" /> : null}
+          {(risky || warn) && <span className={`dot ${risky ? 'dot-bad' : 'dot-warn'}`} title={risky ? 'Risk' : 'Worth a closer look'} />}
+        </span>
+        <span className="deal-text">
+          <span className="deal-title">{r.title}</span>
+          <span className="tags">
+            <span className="tag">{SET_LABELS[r.setType]}</span>
+            {r.cond && <span className="tag">{COND_LABELS[r.cond]}</span>}
+            {r.authGuarantee && (
+              <span className={r.authSource === 'item' ? 'tag tag-ag' : 'tag tag-ag-pending'}>
+                <ShieldIcon />
+                {r.authSource === 'item' ? 'Guaranteed' : 'Unverified'}
+              </span>
+            )}
+          </span>
+        </span>
+        <span className="deal-price">
+          <span className="price">{money(r.cost)}</span>
+          <span className="comp">{r.compPrice != null ? `resells ~${money(r.compPrice)}` : 'no comps yet'}</span>
+        </span>
+        <span className={`profit profit-${tone}`}>
+          <span className="profit-amt">{signed(r.netProfit)}</span>
+          {r.roi != null && <span className="roi">{pct(r.roi)} return</span>}
+        </span>
+      </button>
+
+      {open && (
+        <div className="deal-detail">
+          <dl>
+            <div><dt>You pay</dt><dd>{money(r.cost)}{!r.shippingKnown && ' plus shipping'}</dd></div>
+            <div><dt>Resale comp</dt><dd>{money(r.compPrice)} from {r.compCount} {r.compCount === 1 ? 'listing' : 'listings'}{r.compBasis ? `, ${BASIS_LABELS[r.compBasis]}` : ''}</dd></div>
+            <div><dt>Below comp</dt><dd>{pct(r.pctBelow)}</dd></div>
+            {r.seller && <div><dt>Seller</dt><dd>{r.seller.name}, {r.seller.feedbackPct}% positive of {r.seller.feedbackScore.toLocaleString()}</dd></div>}
+          </dl>
+          {r.flags.length > 0 && (
+            <ul className="flags">
+              {r.flags.map((f) => <li key={f} className={`flag flag-${FLAGS[f]?.tone || 'muted'}`}>{FLAGS[f]?.text || f}</li>)}
+            </ul>
+          )}
+          <a className="ebay" href={r.url} target="_blank" rel="noreferrer">Open on eBay</a>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function FiltersSheet({ open, onClose, form, set, onApply, onReset, canSearch }) {
+  const first = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    first.current?.focus();
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  const t = open ? 0 : -1;
+
+  return (
+    <div className={`sheet-wrap ${open ? 'is-open' : ''}`} aria-hidden={!open}>
+      <div className="scrim" onClick={onClose} />
+      <aside className="sheet" role="dialog" aria-modal="true" aria-label="Filters">
+        <div className="sheet-head">
+          <h2>Filters</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close filters" tabIndex={t}>×</button>
+        </div>
+        <div className="sheet-body">
+          <Field label="Reference" hint="Leave blank to use the one in your search. 126610 matches every 126610 variant.">
+            <input ref={first} value={form.ref} onChange={set('ref')} placeholder="Auto" tabIndex={t} />
           </Field>
           <Field label="Brand">
-            <input value={form.brand} onChange={set('brand')} placeholder="Any" />
+            <input value={form.brand} onChange={set('brand')} placeholder="Any brand" tabIndex={t} />
           </Field>
-          <Field label="Price range">
-            <span className="range">
-              <input inputMode="numeric" value={form.minPrice} onChange={set('minPrice')} placeholder="Min" aria-label="Minimum price" />
-              <input inputMode="numeric" value={form.maxPrice} onChange={set('maxPrice')} placeholder="Max" aria-label="Maximum price" />
+          <Field label="Price">
+            <span className="pair">
+              <input inputMode="numeric" value={form.minPrice} onChange={set('minPrice')} placeholder="Min $" aria-label="Minimum price" tabIndex={t} />
+              <input inputMode="numeric" value={form.maxPrice} onChange={set('maxPrice')} placeholder="Max $" aria-label="Maximum price" tabIndex={t} />
             </span>
           </Field>
-          <Field label="Your shipping out" hint="Insured, per sale">
-            <span className="prefix">
-              $<input inputMode="numeric" value={form.shipOut} onChange={set('shipOut')} aria-label="Outbound shipping cost" />
-            </span>
+          <Field label="Your shipping when you resell" hint="Insured shipping per sale, subtracted from profit.">
+            <input inputMode="numeric" value={form.shipOut} onChange={set('shipOut')} tabIndex={t} />
           </Field>
-          <div className="toggles">
-            <Toggle checked={form.authOnly} onChange={set('authOnly')}>Authenticity Guarantee only</Toggle>
-            <Toggle checked={form.hideRisky} onChange={set('hideRisky')}>Hide likely fakes</Toggle>
-            <Toggle checked={form.includeNoRef} onChange={set('includeNoRef')}>Include listings without a reference</Toggle>
+          <div className="switches">
+            <Switch checked={form.authOnly} onChange={set('authOnly')} t={t}>Only Authenticity Guarantee listings</Switch>
+            <Switch checked={form.hideRisky} onChange={set('hideRisky')} t={t}>Hide likely fakes</Switch>
+            <Switch checked={form.includeNoRef} onChange={set('includeNoRef')} t={t}>Include listings without a reference</Switch>
           </div>
         </div>
-      </form>
-
-      {error && (
-        <div className="notice notice-bad" role="alert">
-          {error}
+        <div className="sheet-foot">
+          <button type="button" className="ghost" onClick={onReset} tabIndex={t}>Reset</button>
+          <button type="button" className="primary" onClick={onApply} disabled={!canSearch} tabIndex={t}>
+            {canSearch ? 'Show results' : 'Enter a search first'}
+          </button>
         </div>
-      )}
-
-      {!data && !error && !loading && (
-        <section className="empty">
-          <p>Search a reference to see every matching listing, priced against others in the same condition with the same box and papers.</p>
-          <div className="examples">
-            {EXAMPLES.map((q) => (
-              <button key={q} type="button" className="example" onClick={() => tryExample(q)}>
-                {q}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {loading && !data && <p className="loading">Searching eBay and checking Authenticity Guarantee on each match…</p>}
-
-      {data && (
-        <>
-          <section className="market">
-            <div className="market-ref">
-              <h1 className={data.targetRef ? 'ref' : 'ref ref-none'}>{data.targetRef || 'Any reference'}</h1>
-              <p className="market-summary">
-                {rows.length} {rows.length === 1 ? 'listing' : 'listings'}, {profitable} priced below resale value.
-                {droppedTotal > 0 && (
-                  <> Set aside {dropped.otherModel} other models, {dropped.noRef} without a reference and {dropped.partsOrAccessory} parts or accessories.</>
-                )}
-              </p>
-            </div>
-
-            <table className="grid" aria-label="Median asking price by box and papers and condition">
-              <thead>
-                <tr>
-                  <th scope="col"><span className="sr-only">Box and papers</span></th>
-                  {GRID_COLS.map((c) => <th key={c} scope="col">{COND_LABELS[c]}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {GRID_ROWS.map(([b, label]) => (
-                  <tr key={b}>
-                    <th scope="row">{label}</th>
-                    {GRID_COLS.map((c) => {
-                      const cell = grid[`${b}|${c}`];
-                      return (
-                        <td key={c} className={cell ? '' : 'grid-empty'}>
-                          {cell ? <>{money(cell.median)}<span className="n">{cell.n}</span></> : '—'}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-
-          <p className="caveat">
-            Prices are what sellers are asking right now, not what watches have sold for, so read profit as a best case.
-          </p>
-
-          {(data.authCheck === 'unverified' || data.authCheck === 'partial') && (
-            <div className="notice notice-warn">
-              Authenticity Guarantee couldn't be confirmed on {data.authUnverified} {data.authUnverified === 1 ? 'listing' : 'listings'}. They're marked unverified below; check them on eBay before buying.
-            </div>
-          )}
-
-          {rows.length === 0 ? (
-            <section className="empty">
-              <p>Nothing matched. Widen the price range, clear the brand, or include listings without a reference.</p>
-            </section>
-          ) : (
-            <table className="deals">
-              <thead>
-                <tr>
-                  <th className="col-listing" scope="col">Listing</th>
-                  <th scope="col">Box and papers</th>
-                  <th scope="col">Condition</th>
-                  <th className="num" scope="col">You pay</th>
-                  <th className="num" scope="col">Resale comp</th>
-                  <th className="num" scope="col">Profit</th>
-                  <th className="num" scope="col">Return</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className={r.netProfit > 0 ? 'is-profit' : ''}>
-                    <td className="col-listing">
-                      <div className="listing">
-                        {r.image ? <img src={r.image} alt="" loading="lazy" /> : <div className="img-ph" aria-hidden="true" />}
-                        <div className="listing-text">
-                          <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
-                          <div className="seller">
-                            {r.seller && <span>{r.seller.name}, {r.seller.feedbackPct}% of {r.seller.feedbackScore.toLocaleString()}</span>}
-                            {r.authGuarantee && (
-                              <span className={r.authSource === 'item' ? 'ag' : 'ag ag-unverified'}>
-                                Authenticity Guarantee{r.authSource === 'item' ? '' : ' (unverified)'}
-                              </span>
-                            )}
-                          </div>
-                          {r.flags.length > 0 && (
-                            <ul className="flags">
-                              {r.flags.map((f) => (
-                                <li key={f} className={`flag flag-${FLAGS[f]?.tone || 'muted'}`}>{FLAGS[f]?.text || f}</li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Box and papers">{SET_LABELS[r.setType]}</td>
-                    <td data-label="Condition">{COND_LABELS[r.cond] || '—'}</td>
-                    <td className="num" data-label="You pay">
-                      {money(r.cost)}
-                      {!r.shippingKnown && <div className="sub">plus shipping</div>}
-                    </td>
-                    <td className="num" data-label="Resale comp">
-                      {money(r.compPrice)}
-                      <div className="sub">
-                        {r.compCount} {r.compCount === 1 ? 'comp' : 'comps'}{r.compBasis ? `, ${BASIS_LABELS[r.compBasis]}` : ''}
-                      </div>
-                    </td>
-                    <td className={`num profit ${r.netProfit > 0 ? 'pos' : r.netProfit < 0 ? 'neg' : ''}`} data-label="Profit">
-                      {signedMoney(r.netProfit)}
-                    </td>
-                    <td className="num" data-label="Return">{pct(r.roi)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
-      )}
+      </aside>
     </div>
   );
 }
@@ -291,11 +377,34 @@ function Field({ label, hint, children }) {
   );
 }
 
-function Toggle({ checked, onChange, children }) {
+function Switch({ checked, onChange, children, t }) {
   return (
-    <label className="toggle">
-      <input type="checkbox" checked={checked} onChange={onChange} />
+    <label className="switch">
       <span>{children}</span>
+      <input type="checkbox" role="switch" checked={checked} onChange={onChange} tabIndex={t} />
+      <span className="track" aria-hidden="true"><span className="knob" /></span>
     </label>
   );
 }
+
+function Skeleton() {
+  return (
+    <div className="skeleton" aria-live="polite">
+      <span className="sr-only">Searching eBay and checking each listing</span>
+      <div className="sk sk-title" />
+      <div className="sk-stats">{[0, 1, 2, 3].map((i) => <div key={i} className="sk sk-stat" />)}</div>
+      {[0, 1, 2, 3, 4].map((i) => <div key={i} className="sk sk-row" />)}
+    </div>
+  );
+}
+
+// ---------- Icons ----------
+const SearchIcon = () => (
+  <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+);
+const SlidersIcon = () => (
+  <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+);
+const ShieldIcon = () => (
+  <svg className="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+);
