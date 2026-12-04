@@ -1,0 +1,125 @@
+import { useState } from 'react';
+
+const FLAG_LABELS = {
+  too_good_to_be_true: { text: 'Too cheap — likely fake/parts', tone: 'bad' },
+  very_cheap_check: { text: 'Very cheap — read listing closely', tone: 'warn' },
+  no_auth_guarantee: { text: 'No Authenticity Guarantee', tone: 'warn' },
+  thin_comps: { text: 'Few comps', tone: 'muted' },
+  no_reference: { text: 'No ref # found', tone: 'muted' },
+  set_unclear: { text: 'Box/papers unclear', tone: 'muted' },
+};
+
+const SET_LABELS = {
+  full_set: 'Full set',
+  box_only: 'Box only',
+  papers_only: 'Papers only',
+  watch_only: 'Watch only',
+  unknown: '—',
+};
+
+const money = (n) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
+const pct = (n) => (n == null ? '—' : `${Math.round(n * 100)}%`);
+
+export default function App() {
+  const [form, setForm] = useState({
+    q: '', brand: '', ref: '', minPrice: '', maxPrice: '', shipOut: '35', authOnly: false, hideRisky: true,
+  });
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  async function search(e) {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams();
+      for (const k of ['q', 'brand', 'ref', 'minPrice', 'maxPrice', 'shipOut']) if (form[k]) qs.set(k, form[k]);
+      if (form.authOnly) qs.set('authOnly', '1');
+      const res = await fetch(`/api/search?${qs}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Search failed');
+      setData(json);
+    } catch (err) {
+      setError(err.message);
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const rows = (data?.results || []).filter((r) => !(form.hideRisky && r.flags.includes('too_good_to_be_true')));
+
+  return (
+    <div className="wrap">
+      <header>
+        <h1>Watch-Flip</h1>
+        <p className="sub">Active eBay listings compared against same-reference, same-set peers.</p>
+      </header>
+
+      <form onSubmit={search} className="controls">
+        <input className="grow" placeholder='Search, e.g. "Rolex Submariner 126610LN"' value={form.q} onChange={set('q')} />
+        <input placeholder="Brand (exact)" value={form.brand} onChange={set('brand')} />
+        <input placeholder="Lock to ref #" value={form.ref} onChange={set('ref')} />
+        <input placeholder="Min $" inputMode="numeric" value={form.minPrice} onChange={set('minPrice')} />
+        <input placeholder="Max $" inputMode="numeric" value={form.maxPrice} onChange={set('maxPrice')} />
+        <label title="Your insured outbound shipping cost when you resell">
+          Ship out $<input className="short" inputMode="numeric" value={form.shipOut} onChange={set('shipOut')} />
+        </label>
+        <label><input type="checkbox" checked={form.authOnly} onChange={set('authOnly')} /> Auth Guarantee only</label>
+        <label><input type="checkbox" checked={form.hideRisky} onChange={set('hideRisky')} /> Hide "too good to be true"</label>
+        <button disabled={loading}>{loading ? 'Searching…' : 'Search'}</button>
+      </form>
+
+      {error && <div className="error">{error}</div>}
+
+      {data && (
+        <p className="meta">
+          {rows.length} shown · {data.fetched} listings pulled. Comps are medians of <em>active asking prices</em>,
+          not sold prices — treat margins as an upper bound.
+        </p>
+      )}
+
+      {rows.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th></th><th>Listing</th><th>Ref</th><th>Set</th><th>Cost</th><th>Comp (n)</th>
+              <th>Below comp</th><th>Net profit</th><th>ROI</th><th>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={r.netProfit > 0 ? 'pos' : ''}>
+                <td>{r.image && <img src={r.image} alt="" />}</td>
+                <td className="title">
+                  <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
+                  <div className="small">
+                    {r.condition || ''}{r.seller ? ` · ${r.seller.name} (${r.seller.feedbackPct}%, ${r.seller.feedbackScore})` : ''}
+                    {r.authGuarantee && <span className="badge good">Authenticity Guarantee</span>}
+                  </div>
+                </td>
+                <td>{r.ref || '—'}</td>
+                <td>{SET_LABELS[r.setType]}</td>
+                <td>{money(r.cost)}{!r.shippingKnown && <span className="small"> +ship?</span>}</td>
+                <td>{money(r.compPrice)} <span className="small">({r.compCount})</span></td>
+                <td>{pct(r.pctBelow)}</td>
+                <td className={r.netProfit > 0 ? 'good-text' : 'bad-text'}>{money(r.netProfit)}</td>
+                <td>{pct(r.roi)}</td>
+                <td>
+                  {r.flags.map((f) => (
+                    <span key={f} className={`badge ${FLAG_LABELS[f]?.tone || ''}`}>{FLAG_LABELS[f]?.text || f}</span>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {data && rows.length === 0 && <p className="meta">No results. Try loosening the price range or removing the brand filter.</p>}
+    </div>
+  );
+}
