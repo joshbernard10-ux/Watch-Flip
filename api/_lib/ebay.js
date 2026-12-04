@@ -10,7 +10,10 @@ export async function getToken() {
   if (cached.token && Date.now() < cached.expires - 60_000) return cached.token;
   const id = process.env.EBAY_CLIENT_ID;
   const secret = process.env.EBAY_CLIENT_SECRET;
-  if (!id || !secret) throw new Error('EBAY_CLIENT_ID / EBAY_CLIENT_SECRET not set');
+  if (!id || !secret) {
+    const missing = [!id && 'EBAY_CLIENT_ID', !secret && 'EBAY_CLIENT_SECRET'].filter(Boolean).join(' and ');
+    throw new Error(`${missing} not set in this deployment (${process.env.VERCEL_ENV || 'unknown'} env). See /api/health.`);
+  }
 
   const res = await fetch(`${BASE}/identity/v1/oauth2/token`, {
     method: 'POST',
