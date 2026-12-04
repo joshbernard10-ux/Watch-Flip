@@ -1,5 +1,5 @@
 import { searchWatches, getAuthStatus } from './_lib/ebay.js';
-import { analyze, extractRef, refMatcher, isNotAWatch, canonRef } from './_lib/analyze.js';
+import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier } from './_lib/analyze.js';
 
 // GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
 export default async function handler(req, res) {
@@ -25,7 +25,7 @@ export default async function handler(req, res) {
 
     const scoped = [];
     for (const i of items) {
-      if (isNotAWatch(i.title)) { dropped.partsOrAccessory++; continue; }
+      if (isNotAWatch(i.title) || condTier(i) === 'parts') { dropped.partsOrAccessory++; continue; }
       if (!match) { scoped.push(i); continue; }
       const key = match(i.title);
       if (key) { scoped.push({ ...i, ref: key }); continue; }

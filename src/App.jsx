@@ -7,6 +7,7 @@ const FLAG_LABELS = {
   thin_comps: { text: 'Few comps', tone: 'muted' },
   no_reference: { text: 'No ref # found', tone: 'muted' },
   set_unclear: { text: 'Box/papers unclear', tone: 'muted' },
+  condition_mixed: { text: 'Comps mix conditions', tone: 'warn' },
 };
 
 const SET_LABELS = {
@@ -16,6 +17,9 @@ const SET_LABELS = {
   watch_only: 'Watch only',
   unknown: '—',
 };
+
+const COND_LABELS = { new: 'New/unworn', excellent: 'Excellent', preowned: 'Pre-owned', fair: 'Fair/needs work' };
+const BASIS_LABELS = { same: 'same condition', similar: 'similar condition', any: 'any condition' };
 
 const money = (n) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
 const pct = (n) => (n == null ? '—' : `${Math.round(n * 100)}%`);
@@ -98,7 +102,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th></th><th>Listing</th><th>Ref</th><th>Set</th><th>Cost</th><th>Comp (n)</th>
+              <th></th><th>Listing</th><th>Ref</th><th>Set</th><th>Condition</th><th>Cost</th><th>Comp (n)</th>
               <th>Below comp</th><th>Net profit</th><th>ROI</th><th>Flags</th>
             </tr>
           </thead>
@@ -115,8 +119,12 @@ export default function App() {
                 </td>
                 <td>{r.ref || '—'}</td>
                 <td>{SET_LABELS[r.setType]}</td>
+                <td>{COND_LABELS[r.cond] || '—'}</td>
                 <td>{money(r.cost)}{!r.shippingKnown && <span className="small"> +ship?</span>}</td>
-                <td>{money(r.compPrice)} <span className="small">({r.compCount})</span></td>
+                <td>
+                  {money(r.compPrice)} <span className="small">({r.compCount})</span>
+                  {r.compBasis && <div className="small">{BASIS_LABELS[r.compBasis]}</div>}
+                </td>
                 <td>{pct(r.pctBelow)}</td>
                 <td className={r.netProfit > 0 ? 'good-text' : 'bad-text'}>{money(r.netProfit)}</td>
                 <td>{pct(r.roi)}</td>

@@ -75,6 +75,41 @@ export function ebayFee(salePrice, fees = DEFAULT_FEES) {
   return round2(fee + (fees.perOrder || 0));
 }
 
+// ---------- Condition tier ----------
+// eBay conditionId gives the base; title wording refines it (sellers often list unworn
+// watches as "Pre-owned", and rarely use the condition field for wear).
+const COND_BY_ID = {
+  1000: 'new', 1500: 'new',             // New / New without tags
+  2750: 'excellent', 2990: 'excellent', // Like New / Pre-owned - Excellent
+  2500: 'preowned', 3000: 'preowned',   // Seller refurbished / Pre-owned (Good)
+  1750: 'fair', 3010: 'fair',           // New with defects / Pre-owned - Fair
+  7000: 'parts',                        // For parts or not working
+};
+const T_NEW = /\b(unworn|never\s+worn|brand\s+new|bnib|new\s+in\s+box|stickers?\s+(on|intact)|unused)\b/i;
+const T_EXCELLENT = /\b(mint|near\s+mint|like\s+new|lnib|excellent(\s+condition)?|pristine)\b/i;
+const T_FAIR = /\b(needs?\s+(a\s+)?service|not\s+(running|working|keeping\s+time)|heav(y|ily)\s+(wear|worn|scratch\w*)|well\s+worn|damaged|cracked|dented|deep\s+scratch\w*|runs?\s+(fast|slow)|fair\s+condition)\b/i;
+
+export const COND_LABELS = { new: 'New/unworn', excellent: 'Excellent', preowned: 'Pre-owned', fair: 'Fair/needs work', parts: 'For parts' };
+
+export function condTier(item = {}) {
+  const base = COND_BY_ID[Number(item.conditionId)] ||
+    (/^new/i.test(item.condition || '') ? 'new' : /parts/i.test(item.condition || '') ? 'parts' : 'preowned');
+  if (base === 'parts') return 'parts';
+  const t = item.title || '';
+  if (T_FAIR.test(t)) return 'fair';           // conservative: any wear/damage wording wins
+  if (base === 'new' || T_NEW.test(t)) return 'new';
+  if (base === 'excellent' || T_EXCELLENT.test(t)) return 'excellent';
+  return base;
+}
+
+// Comp fallback ladder: exact tier first, then neighbours, then any condition.
+const NEIGHBOURS = {
+  new: ['new'],
+  excellent: ['excellent', 'preowned'],
+  preowned: ['preowned', 'excellent'],
+  fair: ['fair', 'preowned'],
+};
+
 // ---------- Stats ----------
 export function median(nums) {
   const a = nums.filter((n) => Number.isFinite(n)).sort((x, y) => x - y);
@@ -99,6 +134,7 @@ export function analyze(items, opts = {}) {
       ...it,
       setType: type,
       bucket: compBucket(type),
+      cond: condTier(it),
       ref: it.ref ? canonRef(it.ref) : (extractRef(it.title) ? canonRef(extractRef(it.title)) : null),
       cost: round2(it.price + (it.shipping || 0)),
     };
@@ -114,10 +150,24 @@ export function analyze(items, opts = {}) {
 
   return enriched
     .map((it) => {
-      const all = groups.get(`${it.ref || '?'}|${it.bucket}`).filter((p) => p.id !== it.id);
+      const pool = groups.get(`${it.ref || '?'}|${it.bucket}`).filter((p) => p.id !== it.id);
       // Drop extreme lowballs (fakes, parts, "for repair") so they don't drag comps down.
-      const rough = median(all.map((p) => p.price));
-      const peers = rough == null ? all : all.filter((p) => p.price >= rough * 0.5);
+      const trim = (list) => {
+        const rough = median(list.map((p) => p.price));
+        return rough == null ? list : list.filter((p) => p.price >= rough * 0.5);
+      };
+      // Same condition -> similar condition -> any condition, stopping at the first with enough comps.
+      const levels = [
+        ['same', pool.filter((p) => p.cond === it.cond)],
+        ['similar', pool.filter((p) => (NEIGHBOURS[it.cond] || [it.cond]).includes(p.cond))],
+        ['any', pool],
+      ];
+      let compBasis = 'any';
+      let peers = trim(pool);
+      for (const [basis, list] of levels) {
+        const t = trim(list);
+        if (t.length >= minComps) { compBasis = basis; peers = t; break; }
+      }
       const compPrice = median(peers.map((p) => p.price));
       const flags = [];
       let netProfit = null;
@@ -136,8 +186,9 @@ export function analyze(items, opts = {}) {
       if (!it.ref) flags.push('no_reference');
       if (!it.authGuarantee && it.price >= 2000) flags.push('no_auth_guarantee');
       if (it.setType === 'unknown') flags.push('set_unclear');
+      if (compBasis === 'any' && peers.some((p) => p.cond !== it.cond)) flags.push('condition_mixed');
 
-      return { ...it, compPrice, compCount: peers.length, netProfit, roi, pctBelow, flags };
+      return { ...it, compPrice, compCount: peers.length, compBasis, netProfit, roi, pctBelow, flags };
     })
     .sort((a, b) => (b.netProfit ?? -Infinity) - (a.netProfit ?? -Infinity));
 }

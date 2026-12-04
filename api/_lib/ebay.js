@@ -58,6 +58,7 @@ export function normalize(s) {
     shipping: ship != null ? Number(ship) : 0,
     shippingKnown: ship != null,
     condition: s.condition || null,
+    conditionId: s.conditionId ? Number(s.conditionId) : null,
     url: s.itemWebUrl,
     image: s.image?.imageUrl || s.thumbnailImages?.[0]?.imageUrl || null,
     authGuarantee: (s.qualifiedPrograms || []).includes('AUTHENTICITY_GUARANTEE'),
