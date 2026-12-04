@@ -81,6 +81,9 @@ export default function App() {
           not sold prices — treat margins as an upper bound.
         </p>
       )}
+      {data?.authCheck === 'fallback' && (
+        <div className="error">Couldn't verify Authenticity Guarantee this search — the badges may be missing. Try again.</div>
+      )}
 
       {rows.length > 0 && (
         <table>

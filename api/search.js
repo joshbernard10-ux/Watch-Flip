@@ -27,7 +27,8 @@ export default async function handler(req, res) {
     if (p.authOnly === '1') results = results.filter((r) => r.authGuarantee);
 
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-    return res.status(200).json({ count: results.length, fetched: items.length, results });
+    const authCheck = items.length && items.every((i) => i.authCheck === 'fallback') ? 'fallback' : 'filter';
+    return res.status(200).json({ count: results.length, fetched: items.length, authCheck, results });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: err.message });

@@ -69,9 +69,8 @@ export function normalize(s) {
   };
 }
 
-// Fetch up to `max` listings (Browse caps each page at 200).
-export async function searchWatches(params, max = 400) {
-  const token = await getToken();
+// One paginated Browse search. extraFilter is appended to the normal filters.
+async function fetchPages(token, params, max, extraFilter = null) {
   const out = [];
   let offset = 0;
   while (out.length < max) {
@@ -81,7 +80,7 @@ export async function searchWatches(params, max = 400) {
       limit: String(Math.min(200, max - out.length)),
       offset: String(offset),
     });
-    const filter = buildFilter(params);
+    const filter = [buildFilter(params), extraFilter].filter(Boolean).join(',');
     if (filter) qs.set('filter', filter);
     const aspect = buildAspectFilter(params);
     if (aspect) qs.set('aspect_filter', aspect);
@@ -95,9 +94,35 @@ export async function searchWatches(params, max = 400) {
     if (!res.ok) throw new Error(`eBay search error ${res.status}: ${await res.text()}`);
     const data = await res.json();
     const page = data.itemSummaries || [];
-    out.push(...page.map(normalize));
+    out.push(...page);
     if (page.length === 0 || !data.next) break;
     offset += page.length;
   }
-  return out.filter((i) => Number.isFinite(i.price) && (!i.currency || i.currency === 'USD'));
+  return out;
+}
+
+// The per-listing qualifiedPrograms field in search results is unreliable for
+// Authenticity Guarantee, but the qualifiedPrograms *filter* is supported. So we run
+// the same search with that filter and mark every listing that comes back from it.
+const AG_FILTER = 'qualifiedPrograms:{AUTHENTICITY_GUARANTEE}';
+
+export async function searchWatches(params, max = 400) {
+  const token = await getToken();
+  const [all, agOnly] = await Promise.all([
+    fetchPages(token, params, max),
+    fetchPages(token, params, max, AG_FILTER).catch((err) => {
+      console.error('Authenticity Guarantee lookup failed:', err.message);
+      return null; // fall back to qualifiedPrograms field only
+    }),
+  ]);
+  const agIds = new Set((agOnly || []).map((s) => s.itemId));
+
+  return all
+    .map((s) => {
+      const item = normalize(s);
+      if (agIds.has(item.id)) item.authGuarantee = true;
+      item.authCheck = agOnly ? 'filter' : 'fallback';
+      return item;
+    })
+    .filter((i) => Number.isFinite(i.price) && (!i.currency || i.currency === 'USD'));
 }
