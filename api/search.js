@@ -1,4 +1,4 @@
-import { searchWatches } from './_lib/ebay.js';
+import { searchWatches, getAuthStatus } from './_lib/ebay.js';
 import { analyze, extractRef, refMatcher, isNotAWatch, canonRef } from './_lib/analyze.js';
 
 // GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
@@ -35,17 +35,37 @@ export default async function handler(req, res) {
       else dropped.noRef++;
     }
 
+    // Verify Authenticity Guarantee per listing with getItem (cheapest first, capped).
+    const MAX_VERIFY = 60;
+    const toVerify = [...scoped].sort((a, b) => a.price - b.price).slice(0, MAX_VERIFY).map((i) => i.id);
+    let verified = new Map();
+    try {
+      verified = await getAuthStatus(toVerify);
+    } catch (err) {
+      console.error('Auth verification failed:', err.message);
+    }
+    for (const i of scoped) {
+      if (verified.has(i.id)) {
+        i.authGuarantee = verified.get(i.id);
+        i.authSource = 'item';
+      } else {
+        i.authSource = 'search';
+      }
+    }
+
     let results = analyze(scoped, { shipOut: num(p.shipOut) ?? 25, minComps: num(p.minComps) ?? 3 });
     if (p.authOnly === '1') results = results.filter((r) => r.authGuarantee);
 
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-    const authCheck = items.length && items.every((i) => i.authCheck === 'fallback') ? 'fallback' : 'filter';
+    const unverified = scoped.filter((i) => i.authSource !== 'item').length;
+    const authCheck = !scoped.length || unverified === 0 ? 'verified' : unverified === scoped.length ? 'unverified' : 'partial';
     return res.status(200).json({
       count: results.length,
       fetched: items.length,
       targetRef: target ? canonRef(target) : null,
       dropped,
       authCheck,
+      authUnverified: unverified,
       results,
     });
   } catch (err) {

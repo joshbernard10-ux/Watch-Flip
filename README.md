@@ -36,6 +36,12 @@ npm test             # unit tests for the scoring logic
 - Parts and accessories (box only, bracelet only, bezel inserts, homages, for-parts listings) are always excluded.
 - The **Brand** field is an exact eBay aspect filter (`Rolex`, `Omega`, `Tudor`). Leave it blank if results look thin.
 
+## Authenticity Guarantee
+
+Each matched listing (up to 60, cheapest first) is checked individually with eBay's getItem call, which is the only per-listing signal eBay documents as reliable. If a listing can't be checked, it shows "(unverified)" and a banner tells you how many weren't confirmed.
+
+To debug one listing, open `/api/debug-auth?id=<item number from the eBay URL>`. It shows every signal eBay returned and what the app concluded.
+
 ## Known limitations
 
 - **Comps are based on active asking prices, not sold prices.** Asking prices run higher than what watches actually sell for, so read the profit numbers as a best case. Sold data needs eBay's Marketplace Insights API, which is restricted. Applying for it is the biggest upgrade available.

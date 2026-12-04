@@ -126,3 +126,55 @@ export async function searchWatches(params, max = 400) {
     })
     .filter((i) => Number.isFinite(i.price) && (!i.currency || i.currency === 'USD'));
 }
+
+// ---------- Per-item Authenticity Guarantee (definitive) ----------
+// eBay's docs say the only reliable per-listing signal is getItem's authenticityGuarantee
+// container. getItems (batch) is Limited Release, so we call getItem per listing with
+// bounded concurrency and a short in-memory cache (survives warm function invocations).
+const authCache = new Map(); // itemId -> { ag, at }
+const AUTH_TTL_MS = 6 * 60 * 60 * 1000;
+
+export function agFromItem(item) {
+  if (!item) return false;
+  if (item.authenticityGuarantee) return true;
+  if ((item.qualifiedPrograms || []).includes('AUTHENTICITY_GUARANTEE')) return true;
+  return (item.addonServices || []).some((s) => s.serviceType === 'AUTHENTICITY_GUARANTEE');
+}
+
+export async function fetchItem(token, itemId, { legacy = false } = {}) {
+  const url = legacy
+    ? `${BASE}/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=${encodeURIComponent(itemId)}`
+    : `${BASE}/buy/browse/v1/item/${encodeURIComponent(itemId)}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}`, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US' },
+  });
+  if (!res.ok) throw new Error(`getItem ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return res.json();
+}
+
+// Returns Map(itemId -> true/false). Items that failed to load are left out.
+export async function getAuthStatus(ids, { concurrency = 8 } = {}) {
+  const token = await getToken();
+  const out = new Map();
+  const todo = [];
+  for (const id of ids) {
+    const c = authCache.get(id);
+    if (c && Date.now() - c.at < AUTH_TTL_MS) out.set(id, c.ag);
+    else todo.push(id);
+  }
+  let next = 0;
+  async function worker() {
+    while (next < todo.length) {
+      const id = todo[next++];
+      try {
+        const ag = agFromItem(await fetchItem(token, id));
+        authCache.set(id, { ag, at: Date.now() });
+        out.set(id, ag);
+      } catch (err) {
+        console.error('getItem failed', id, err.message);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
+  return out;
+}

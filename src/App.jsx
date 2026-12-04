@@ -87,8 +87,11 @@ export default function App() {
           not sold prices — treat margins as an upper bound.
         </p>
       )}
-      {data?.authCheck === 'fallback' && (
-        <div className="error">Couldn't verify Authenticity Guarantee this search — the badges may be missing. Try again.</div>
+      {(data?.authCheck === 'unverified' || data?.authCheck === 'partial') && (
+        <div className="error">
+          Authenticity Guarantee couldn't be confirmed for {data.authUnverified} listing{data.authUnverified === 1 ? '' : 's'}
+          {' '}(marked "unverified"). Check those on eBay before buying.
+        </div>
       )}
 
       {rows.length > 0 && (
@@ -107,7 +110,7 @@ export default function App() {
                   <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
                   <div className="small">
                     {r.condition || ''}{r.seller ? ` · ${r.seller.name} (${r.seller.feedbackPct}%, ${r.seller.feedbackScore})` : ''}
-                    {r.authGuarantee && <span className="badge good">Authenticity Guarantee</span>}
+                    {r.authGuarantee && <span className="badge good">Authenticity Guarantee{r.authSource !== 'item' ? ' (unverified)' : ''}</span>}
                   </div>
                 </td>
                 <td>{r.ref || '—'}</td>
