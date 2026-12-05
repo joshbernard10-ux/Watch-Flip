@@ -186,7 +186,7 @@ export default function App() {
 
         {!data && !loading && (
           <section className="welcome">
-            <h1>Find watches listed below what they resell for.</h1>
+            <h1>Find the best deals on watches.</h1>
             <p>Search a reference. Every matching eBay listing is priced against others with the same condition and the same box and papers.</p>
             <div className="chips">
               {EXAMPLES.map((q) => (
