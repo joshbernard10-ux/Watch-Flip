@@ -490,9 +490,9 @@ function Watch({ x, flipped, className }) {
 }
 const LogoMark = () => (
   <svg className="logo-mark" viewBox="0 0 57 26" aria-hidden="true">
-    <Watch x={0} />
-    <Watch x={20} flipped className="lm-flip" />
-    <Watch x={40} />
+    <Watch x={0} className="lm-red" />
+    <Watch x={20} flipped className="lm-blue" />
+    <Watch x={40} className="lm-yellow" />
   </svg>
 );
 
