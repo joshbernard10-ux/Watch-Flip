@@ -151,7 +151,7 @@ export default function App() {
         <div className="bar-inner">
           <span className="logo">
             <span className="logo-mark" aria-hidden="true" />
-            <span className="logo-text">Watch‑Flip</span>
+            <span className="logo-text">Watch Flip</span>
           </span>
           <form className="searchbox" onSubmit={(e) => { e.preventDefault(); runSearch(); }} role="search">
             <SearchIcon />
