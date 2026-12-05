@@ -38,6 +38,10 @@ npm test             # unit tests for the scoring logic
 - Parts and accessories (box only, bracelet only, bezel inserts, homages, for-parts listings) are always excluded.
 - The **Brand** field is an exact eBay aspect filter (`Rolex`, `Omega`, `Tudor`). Leave it blank if results look thin.
 
+## Resale range
+
+Resale value is shown as a range: the middle half (25th–75th percentile) of comparable asking prices. Profit is worked out at both ends, with eBay's fee recalculated at each price. The profit pill is green when it's profitable even at the low end, amber when it depends on the sale price, and grey when it loses money even at the high end. Sorting and the Profitable tab use the median.
+
 ## Authenticity Guarantee
 
 Each matched listing (up to 60, cheapest first) is checked individually with eBay's getItem call, which is the only per-listing signal eBay documents as reliable. If a listing can't be checked, it shows "(unverified)" and a banner tells you how many weren't confirmed.

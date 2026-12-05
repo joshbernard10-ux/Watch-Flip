@@ -27,6 +27,20 @@ const SORTS = {
 // ---------- Formatting ----------
 const money = (n) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
 const signed = (n) => (n == null ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`);
+// "$12,400–$13,200", or one number when the ends are within 1% of each other.
+const moneyRange = (lo, hi) =>
+  lo == null || hi == null ? '—' : Math.abs(hi - lo) <= Math.abs(hi) * 0.01 ? money((lo + hi) / 2) : `${money(lo)}–${money(hi)}`;
+// "+$620–$1,390", "−$400 to +$900", "−$900–$300" (both negative shown as −$900 to −$300)
+function signedRange(lo, hi) {
+  if (lo == null || hi == null) return '—';
+  if (Math.abs(hi - lo) <= Math.max(Math.abs(hi), 1) * 0.01) return signed((lo + hi) / 2);
+  if (lo > 0) return `+${money(lo)}–${money(hi)}`;
+  return `${signed(lo)} to ${signed(hi)}`;
+}
+// Green: profit even at the low end. Amber: depends on the sale price. Grey: loss even at the high end.
+const rangeTone = (r) => (r.profitLow == null ? 'flat' : r.profitLow > 0 ? 'pos' : r.profitHigh > 0 ? 'maybe' : 'neg');
+const RANGE_NOTE = { pos: 'profit across the range', maybe: 'depends on sale price', neg: 'loss across the range', flat: '' };
+
 const pct = (n) => (n == null ? '—' : `${n < 0 ? '−' : ''}${Math.abs(Math.round(n * 100))}%`);
 const bucketOf = (s) => (s === 'full_set' ? 'full_set' : s === 'box_only' || s === 'papers_only' ? 'partial' : 'watch_only');
 function median(nums) {
@@ -207,7 +221,7 @@ export default function App() {
               </div>
 
               <div className="stats">
-                <Stat label="Best deal" value={best ? signed(best.netProfit) : '—'} tone={best?.netProfit > 0 ? 'pos' : ''} />
+                <Stat label="Best deal" value={best ? signedRange(best.profitLow, best.profitHigh) : '—'} tone={best ? (rangeTone(best) === 'pos' ? 'pos' : rangeTone(best) === 'maybe' ? 'maybe' : '') : ''} />
                 <Stat label="Median asking" value={money(medianAsk)} />
                 <Stat label="Profitable" value={`${counts.profit} of ${counts.all}`} />
                 <Stat label="Guaranteed" value={`${counts.ag} of ${counts.all}`} />
@@ -298,7 +312,7 @@ function Stat({ label, value, tone = '' }) {
 
 function DealRow({ r }) {
   const [open, setOpen] = useState(false);
-  const tone = r.netProfit > 0 ? 'pos' : r.netProfit < 0 ? 'neg' : 'flat';
+  const tone = rangeTone(r);
   const risky = r.flags.some((f) => FLAGS[f]?.tone === 'bad');
   const warn = !risky && r.flags.some((f) => FLAGS[f]?.tone === 'warn');
   return (
@@ -323,11 +337,11 @@ function DealRow({ r }) {
         </span>
         <span className="deal-price">
           <span className="price">{money(r.cost)}</span>
-          <span className="comp">{r.compPrice != null ? `resells ~${money(r.compPrice)}` : 'no comps yet'}</span>
+          <span className="comp">{r.compPrice != null ? `resells ${moneyRange(r.compLow, r.compHigh)}` : 'no comps yet'}</span>
         </span>
         <span className={`profit profit-${tone}`}>
-          <span className="profit-amt">{signed(r.netProfit)}</span>
-          {r.roi != null && <span className="roi">{pct(r.roi)} return</span>}
+          <span className="profit-amt">{signedRange(r.profitLow, r.profitHigh)}</span>
+          {RANGE_NOTE[tone] && <span className="roi">{RANGE_NOTE[tone]}</span>}
         </span>
       </button>
 
@@ -335,8 +349,21 @@ function DealRow({ r }) {
         <div className="deal-detail">
           <dl>
             <div><dt>You pay</dt><dd>{money(r.cost)}{!r.shippingKnown && ' plus shipping'}</dd></div>
-            <div><dt>Resale comp</dt><dd>{money(r.compPrice)} from {r.compCount} {r.compCount === 1 ? 'listing' : 'listings'}{r.compBasis ? `, ${BASIS_LABELS[r.compBasis]}` : ''}</dd></div>
-            <div><dt>Below comp</dt><dd>{pct(r.pctBelow)}</dd></div>
+            <div>
+              <dt>Resale range</dt>
+              <dd>
+                {moneyRange(r.compLow, r.compHigh)}, median {money(r.compPrice)}
+                <br />middle half of {r.compCount} {r.compCount === 1 ? 'listing' : 'listings'}{r.compBasis ? `, ${BASIS_LABELS[r.compBasis]}` : ''}
+              </dd>
+            </div>
+            <div>
+              <dt>Profit</dt>
+              <dd>
+                {signed(r.profitLow)} at the low end, {signed(r.profitHigh)} at the high end
+                <br />{signed(r.netProfit)} at the median ({pct(r.roi)} return)
+              </dd>
+            </div>
+            <div><dt>Below median</dt><dd>{pct(r.pctBelow)}</dd></div>
             {r.seller && <div><dt>Seller</dt><dd>{r.seller.name}, {r.seller.feedbackPct}% positive of {r.seller.feedbackScore.toLocaleString()}</dd></div>}
           </dl>
           {r.flags.length > 0 && (

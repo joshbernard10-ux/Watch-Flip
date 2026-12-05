@@ -120,6 +120,21 @@ export function median(nums) {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// Linear-interpolated quantile (q in 0..1).
+export function quantile(nums, q) {
+  const a = nums.filter((n) => Number.isFinite(n)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const pos = (a.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return a[lo] + (a[hi] - a[lo]) * (pos - lo);
+}
+
+// Net profit if the watch resells at `sale`.
+export function profitAt(sale, cost, shipOut, fees = DEFAULT_FEES) {
+  return round2(sale - ebayFee(sale, fees) - shipOut - cost);
+}
+
 // ---------- Main analysis ----------
 // items: normalized listings [{ id, title, price, shipping, authGuarantee, ... }]
 // opts: { fees, shipOut, minComps }
@@ -168,17 +183,24 @@ export function analyze(items, opts = {}) {
         const t = trim(list);
         if (t.length >= minComps) { compBasis = basis; peers = t; break; }
       }
-      const compPrice = median(peers.map((p) => p.price));
+      const prices = peers.map((p) => p.price);
+      const compPrice = median(prices);
+      // Resale range: middle half of comparable asking prices (25th-75th percentile).
+      const compLow = prices.length ? round2(quantile(prices, 0.25)) : null;
+      const compHigh = prices.length ? round2(quantile(prices, 0.75)) : null;
       const flags = [];
       let netProfit = null;
+      let profitLow = null;
+      let profitHigh = null;
       let roi = null;
       let pctBelow = null;
 
       if (compPrice == null || peers.length < minComps) {
         flags.push('thin_comps');
       } else {
-        const fee = ebayFee(compPrice, fees);
-        netProfit = round2(compPrice - fee - shipOut - it.cost);
+        netProfit = profitAt(compPrice, it.cost, shipOut, fees);
+        profitLow = profitAt(compLow, it.cost, shipOut, fees);
+        profitHigh = profitAt(compHigh, it.cost, shipOut, fees);
         roi = it.cost > 0 ? round2(netProfit / it.cost) : null;
         pctBelow = round2(1 - it.price / compPrice);
         if (pctBelow >= 0.4) flags.push(it.authGuarantee ? 'very_cheap_check' : 'too_good_to_be_true');
@@ -188,7 +210,7 @@ export function analyze(items, opts = {}) {
       if (it.setType === 'unknown') flags.push('set_unclear');
       if (compBasis === 'any' && peers.some((p) => p.cond !== it.cond)) flags.push('condition_mixed');
 
-      return { ...it, compPrice, compCount: peers.length, compBasis, netProfit, roi, pctBelow, flags };
+      return { ...it, compPrice, compLow, compHigh, compCount: peers.length, compBasis, netProfit, profitLow, profitHigh, roi, pctBelow, flags };
     })
     .sort((a, b) => (b.netProfit ?? -Infinity) - (a.netProfit ?? -Infinity));
 }
