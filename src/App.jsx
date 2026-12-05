@@ -150,7 +150,7 @@ export default function App() {
       <header className="bar">
         <div className="bar-inner">
           <span className="logo">
-            <span className="logo-mark" aria-hidden="true" />
+            <LogoMark />
             <span className="logo-text">Watch Flip</span>
           </span>
           <form className="searchbox" onSubmit={(e) => { e.preventDefault(); runSearch(); }} role="search">
@@ -475,6 +475,27 @@ function Skeleton() {
 }
 
 // ---------- Icons ----------
+// Three watches: up, flipped, up. Crown and 12 o'clock dot show which way is up.
+function Watch({ x, flipped, className }) {
+  return (
+    <g transform={`translate(${x} 0)${flipped ? ' rotate(180 8 13)' : ''}`} className={className}>
+      <rect className="lm-strap" x="4" y="0" width="8" height="6.5" rx="1.6" />
+      <rect className="lm-strap" x="4" y="19.5" width="8" height="6.5" rx="1.6" />
+      <rect className="lm-crown" x="14.2" y="11.5" width="2.2" height="3" rx="0.7" />
+      <circle className="lm-case" cx="8" cy="13" r="6.6" />
+      <circle className="lm-dot" cx="8" cy="8.4" r="0.95" />
+      <path className="lm-hands" d="M8 13V9.9M8 13h2.6" />
+    </g>
+  );
+}
+const LogoMark = () => (
+  <svg className="logo-mark" viewBox="0 0 57 26" aria-hidden="true">
+    <Watch x={0} />
+    <Watch x={20} flipped className="lm-flip" />
+    <Watch x={40} />
+  </svg>
+);
+
 const SearchIcon = () => (
   <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
 );
