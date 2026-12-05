@@ -193,6 +193,8 @@ button { cursor: pointer; }
   padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 500;
   background: var(--panel-3); color: var(--text-2);
 }
+.tag-year { background: var(--panel-2); color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; border: 1px solid var(--line-2); }
+.deal-detail .muted { color: var(--text-3); }
 .tag-ag { background: rgba(124, 156, 255, 0.14); color: #b7c7ff; }
 .tag-ag-pending { background: var(--warn-bg); color: var(--warn); }
 

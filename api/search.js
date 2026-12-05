@@ -1,6 +1,6 @@
 import { searchWatches, getAuthStatus, lookupWatchName } from './_lib/ebay.js';
 import { nameFromAspects, withBrand } from './_lib/names.js';
-import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier } from './_lib/analyze.js';
+import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier, resolveYear } from './_lib/analyze.js';
 
 // GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
 export default async function handler(req, res) {
@@ -52,12 +52,14 @@ export default async function handler(req, res) {
       console.error('Auth verification failed:', err.message);
     }
     for (const i of scoped) {
-      if (verified.has(i.id)) {
-        i.authGuarantee = verified.get(i.id);
+      const v = verified.get(i.id);
+      if (v) {
+        i.authGuarantee = v.ag;
         i.authSource = 'item';
       } else {
         i.authSource = 'search';
       }
+      Object.assign(i, resolveYear({ yearAspect: v?.yearAspect, title: i.title }));
     }
 
     let results = analyze(scoped, { shipOut: num(p.shipOut) ?? 25, minComps: num(p.minComps) ?? 3 });

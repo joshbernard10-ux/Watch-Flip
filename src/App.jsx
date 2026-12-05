@@ -329,6 +329,11 @@ function DealRow({ r }) {
         <span className="deal-text">
           <span className="deal-title">{r.title}</span>
           <span className="tags">
+            {r.year != null && (
+              <span className="tag tag-year" title={r.yearSource === 'details' ? 'Year from the listing details' : 'Year from the listing title'}>
+                {r.year}
+              </span>
+            )}
             <span className="tag">{SET_LABELS[r.setType]}</span>
             {r.cond && <span className="tag">{COND_LABELS[r.cond]}</span>}
             {r.authGuarantee && (
@@ -366,6 +371,10 @@ function DealRow({ r }) {
                 {signed(r.profitLow)} at the low end, {signed(r.profitHigh)} at the high end
                 <br />{signed(r.netProfit)} at the median ({pct(r.roi)} return)
               </dd>
+            </div>
+            <div>
+              <dt>Year</dt>
+              <dd>{r.year != null ? <>{r.year} <span className="muted">({r.yearSource === 'details' ? 'from listing details' : 'from the title'})</span></> : 'Not stated'}</dd>
             </div>
             <div><dt>Below median</dt><dd>{pct(r.pctBelow)}</dd></div>
             {r.seller && <div><dt>Seller</dt><dd>{r.seller.name}, {r.seller.feedbackPct}% positive of {r.seller.feedbackScore.toLocaleString()}</dd></div>}

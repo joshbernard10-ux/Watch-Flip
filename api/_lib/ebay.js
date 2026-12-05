@@ -153,14 +153,20 @@ export async function fetchItem(token, itemId, { legacy = false } = {}) {
   return res.json();
 }
 
-// Returns Map(itemId -> true/false). Items that failed to load are left out.
+// Seller-entered "Year Manufactured" from getItem's item specifics (raw string, parsed later).
+export function yearAspectFromItem(item) {
+  const a = (item?.localizedAspects || []).find((x) => /^year( manufactured)?$/i.test(x.name || ''));
+  return a?.value || null;
+}
+
+// Returns Map(itemId -> { ag, yearAspect }). Items that failed to load are left out.
 export async function getAuthStatus(ids, { concurrency = 8 } = {}) {
   const token = await getToken();
   const out = new Map();
   const todo = [];
   for (const id of ids) {
     const c = authCache.get(id);
-    if (c && Date.now() - c.at < AUTH_TTL_MS) out.set(id, c.ag);
+    if (c && Date.now() - c.at < AUTH_TTL_MS) out.set(id, { ag: c.ag, yearAspect: c.yearAspect });
     else todo.push(id);
   }
   let next = 0;
@@ -168,9 +174,10 @@ export async function getAuthStatus(ids, { concurrency = 8 } = {}) {
     while (next < todo.length) {
       const id = todo[next++];
       try {
-        const ag = agFromItem(await fetchItem(token, id));
-        authCache.set(id, { ag, at: Date.now() });
-        out.set(id, ag);
+        const item = await fetchItem(token, id);
+        const info = { ag: agFromItem(item), yearAspect: yearAspectFromItem(item) };
+        authCache.set(id, { ...info, at: Date.now() });
+        out.set(id, info);
       } catch (err) {
         console.error('getItem failed', id, err.message);
       }

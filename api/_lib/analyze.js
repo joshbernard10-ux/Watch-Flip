@@ -266,3 +266,48 @@ const NOT_A_WATCH = new RegExp(
 export function isNotAWatch(title = '') {
   return NOT_A_WATCH.test(title);
 }
+
+// ---------- Year ----------
+const MAX_YEAR = new Date().getFullYear() + 1;
+const okYear = (y) => y >= 1900 && y <= MAX_YEAR;
+
+// "2022" -> 2022; "2010-2019" / "2010s" -> "2010s"; "Unknown" -> null
+export function parseYearAspect(v) {
+  if (!v) return null;
+  const s = String(v).trim();
+  const decade = s.match(/^(19|20)(\d)0\s*(?:s|-\s*(?:19|20)?\d?\d9)$/i);
+  if (decade) return `${decade[1]}${decade[2]}0s`;
+  const years = (s.match(/\b(19|20)\d{2}\b/g) || []).map(Number).filter(okYear);
+  if (years.length === 1) return years[0];
+  if (years.length > 1) {
+    const [a, b] = [Math.min(...years), Math.max(...years)];
+    return b - a <= 1 ? b : `${a}–${b}`;
+  }
+  return null;
+}
+
+// A standalone 19xx/20xx in the title, e.g. "Rolex 126610LN 2022 Full Set" or "papers dated 03/2021".
+// Ignores numbers that are part of a reference (digits/letters/dots attached).
+export function yearFromTitle(title = '') {
+  const found = [];
+  const re = /(?<![\w.\/-])(?:'|’)?((?:19|20)\d{2})(?![\w.-])/g;
+  let m;
+  while ((m = re.exec(title))) {
+    const y = Number(m[1]);
+    if (okYear(y)) found.push(y);
+  }
+  // "03/2021" style card dates
+  for (const d of title.matchAll(/\b\d{1,2}\/((?:19|20)\d{2})\b/g)) if (okYear(Number(d[1]))) found.push(Number(d[1]));
+  if (!found.length) return null;
+  const uniq = [...new Set(found)];
+  return uniq.length === 1 ? uniq[0] : null; // two different years in a title is ambiguous
+}
+
+// Prefer the seller's item specific; fall back to the title.
+export function resolveYear({ yearAspect, title }) {
+  const fromAspect = parseYearAspect(yearAspect);
+  if (fromAspect != null) return { year: fromAspect, yearSource: 'details' };
+  const fromTitle = yearFromTitle(title);
+  if (fromTitle != null) return { year: fromTitle, yearSource: 'title' };
+  return { year: null, yearSource: null };
+}

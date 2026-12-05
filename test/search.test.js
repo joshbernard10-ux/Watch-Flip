@@ -19,7 +19,7 @@ const titles = [
 globalThis.itemHandler = (url) => {
   const id = decodeURIComponent(url.split('/item/')[1]);
   if (id === '1') return { ok: false, status: 500, text: async () => 'boom' };
-  return { ok: true, json: async () => (id === '0' ? { itemId: id, authenticityGuarantee: { description: 'x' } } : { itemId: id }) };
+  return { ok: true, json: async () => (id === '0' ? { itemId: id, authenticityGuarantee: { description: 'x' }, localizedAspects: [{ name: 'Year Manufactured', value: '2021' }] } : { itemId: id }) };
 };
 globalThis.fetch = async (url) => {
   if (String(url).includes('oauth2')) return { ok: true, json: async () => ({ access_token: 't', expires_in: 7200 }) };
@@ -61,4 +61,14 @@ test('Authenticity Guarantee comes from getItem; failures are marked unverified'
   assert.equal(by['1'].authSource, 'search');
   assert.equal(body.authCheck, 'partial');
   assert.equal(body.authUnverified, 1);
+});
+
+test('year comes from item specifics, else the title', async () => {
+  const { body } = await call({ q: 'Rolex Submariner 126610LN' });
+  const by = Object.fromEntries(body.results.map((r) => [r.id, r]));
+  assert.equal(by['0'].year, 2021);          // item specific wins over "2022" in title
+  assert.equal(by['0'].yearSource, 'details');
+  assert.equal(by['2'].year, 2023);          // "B&P 2023" in title
+  assert.equal(by['2'].yearSource, 'title');
+  assert.equal(by['3'].year, null);
 });
