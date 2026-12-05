@@ -179,3 +179,28 @@ export async function getAuthStatus(ids, { concurrency = 8 } = {}) {
   await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
   return out;
 }
+
+// ---------- Watch name from item specifics ----------
+const nameCache = new Map(); // ref -> { value, at }
+const NAME_TTL_MS = 24 * 60 * 60 * 1000;
+
+// Ask eBay what sellers entered as Brand / Model / Dial / Case size for listings matching a reference.
+export async function fetchAspects(ref) {
+  const token = await getToken();
+  const qs = new URLSearchParams({ q: ref, category_ids: WATCH_CATEGORY, fieldgroups: 'ASPECT_REFINEMENTS', limit: '1' });
+  const res = await fetch(`${BASE}/buy/browse/v1/item_summary/search?${qs}`, {
+    headers: { Authorization: `Bearer ${token}`, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US' },
+  });
+  if (!res.ok) throw new Error(`eBay aspects error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return data.refinement?.aspectDistributions || [];
+}
+
+export async function lookupWatchName(ref, toName) {
+  const key = String(ref).toUpperCase();
+  const hit = nameCache.get(key);
+  if (hit && Date.now() - hit.at < NAME_TTL_MS) return hit.value;
+  const value = toName(await fetchAspects(ref));
+  nameCache.set(key, { value, at: Date.now() });
+  return value;
+}

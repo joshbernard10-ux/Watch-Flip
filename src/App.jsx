@@ -47,6 +47,25 @@ export default function App() {
   const [view, setView] = useState('all');
   const [sort, setSort] = useState('profit');
   const [showMarket, setShowMarket] = useState(false);
+  const [named, setNamed] = useState(null); // { ref, name, details } for what's typed
+
+  // As a reference is typed, look up what watch it is (debounced; stale replies ignored).
+  const lookupSeq = useRef(0);
+  useEffect(() => {
+    const q = form.q.trim();
+    if (!/\d{4,}/.test(q)) { setNamed(null); return; }
+    const seq = ++lookupSeq.current;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/lookup?q=${encodeURIComponent(q)}`);
+        const json = await res.json();
+        if (seq === lookupSeq.current) setNamed(json?.name ? json : null);
+      } catch {
+        if (seq === lookupSeq.current) setNamed(null);
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [form.q]);
 
   const set = (k) => (e) => {
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -124,6 +143,12 @@ export default function App() {
             <SearchIcon />
             <label className="sr-only" htmlFor="q">Search eBay watches</label>
             <input id="q" placeholder="Search a reference, e.g. Rolex 126610LN" value={form.q} onChange={set('q')} autoComplete="off" />
+            {named?.name && (
+              <span className="named" title={[named.name, ...(named.details || [])].join(', ')}>
+                <CheckIcon />
+                <span className="named-text">{named.name}</span>
+              </span>
+            )}
             {form.q && (
               <button type="button" className="clear" onClick={() => setForm((f) => ({ ...f, q: '' }))} aria-label="Clear search">×</button>
             )}
@@ -134,6 +159,11 @@ export default function App() {
             <span className="filters-label">Filters</span>
             {activeFilters > 0 && <span className="count">{activeFilters}</span>}
           </button>
+          {named?.name && (
+            <p className="named-below">
+              <CheckIcon /> {named.name}{named.details?.length > 0 ? `, ${named.details.join(', ')}` : ''}
+            </p>
+          )}
         </div>
       </header>
 
@@ -160,6 +190,12 @@ export default function App() {
               <div className="summary-head">
                 <div>
                   <h1 className="ref">{data.targetRef || 'All references'}</h1>
+                  {data.watch?.name && (
+                    <p className="watch-name">
+                      {data.watch.name}
+                      {data.watch.details?.length > 0 && <span className="watch-details">, {data.watch.details.join(', ')}</span>}
+                    </p>
+                  )}
                   <p className="sub">
                     {base.length} matching {base.length === 1 ? 'listing' : 'listings'}
                     {droppedTotal > 0 && `, ${droppedTotal} set aside as other models, no reference, or parts`}
@@ -404,6 +440,9 @@ const SearchIcon = () => (
 );
 const SlidersIcon = () => (
   <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+);
+const CheckIcon = () => (
+  <svg className="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
 );
 const ShieldIcon = () => (
   <svg className="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>

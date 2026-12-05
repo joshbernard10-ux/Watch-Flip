@@ -34,6 +34,7 @@ npm test             # unit tests for the scoring logic
 
 - **Matching is by reference number.** Searching for "Rolex 126610LN" keeps only 126610LN listings, so 126610LV, 116610LN, and listings without a ref # are dropped. `M126610LN-0001` still counts as a match. Use the Ref # box to override the reference taken from your search. Enter `126610` to get every variant, and each one gets its own comps.
 - **Comps also match on condition.** Each listing is graded New/unworn, Excellent, Pre-owned, or Fair/needs work, using eBay's condition field plus title wording like "unworn", "mint", or "needs service". The app first compares a listing against comps in the same condition. If there are fewer than 3, it widens to neighboring grades (Excellent ↔ Pre-owned, Fair ↔ Pre-owned), and only then to any condition, which gets flagged. Unworn watches are never mixed with used ones unless that's all there is. For-parts listings are dropped.
+- **Watch names fill in automatically.** Type a reference and the search bar shows the watch it belongs to, e.g. "Rolex Submariner Date". The name comes from the Brand / Model / Dial Color / Case Size fields that sellers filled in on matching eBay listings (`/api/lookup`), so it covers any reference without a hand-made list. Results show the name and details under the reference.
 - Parts and accessories (box only, bracelet only, bezel inserts, homages, for-parts listings) are always excluded.
 - The **Brand** field is an exact eBay aspect filter (`Rolex`, `Omega`, `Tudor`). Leave it blank if results look thin.
 

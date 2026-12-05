@@ -1,4 +1,5 @@
-import { searchWatches, getAuthStatus } from './_lib/ebay.js';
+import { searchWatches, getAuthStatus, lookupWatchName } from './_lib/ebay.js';
+import { nameFromAspects } from './_lib/names.js';
 import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier } from './_lib/analyze.js';
 
 // GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
@@ -7,6 +8,12 @@ export default async function handler(req, res) {
     const p = req.query || {};
     const q = String(p.q || '').trim();
     if (q.length < 2) return res.status(400).json({ error: 'Enter a search (e.g. "Rolex 126610LN")' });
+
+    // Name lookup runs alongside the search and never fails the request.
+    const refForName = (p.ref && String(p.ref).trim()) || extractRef(q);
+    const namePromise = refForName
+      ? lookupWatchName(refForName, nameFromAspects).catch((err) => { console.error('name lookup', err.message); return null; })
+      : Promise.resolve(null);
 
     const items = await searchWatches({
       q,
@@ -63,6 +70,7 @@ export default async function handler(req, res) {
       count: results.length,
       fetched: items.length,
       targetRef: target ? canonRef(target) : null,
+      watch: await namePromise,
       dropped,
       authCheck,
       authUnverified: unverified,
