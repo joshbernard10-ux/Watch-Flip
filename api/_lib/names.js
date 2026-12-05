@@ -42,3 +42,45 @@ export function nameFromAspects(dists) {
     basedOn: Math.max(brand?.count ?? 0, model?.count ?? 0),
   };
 }
+
+// Fallback when item specifics don't give a clear brand: the brand named most often
+// in the listing titles (or the search text).
+const BRANDS = [
+  'Rolex', 'Tudor', 'Omega', 'Patek Philippe', 'Audemars Piguet', 'Vacheron Constantin', 'A. Lange & Sohne',
+  'Cartier', 'IWC', 'Jaeger-LeCoultre', 'Breitling', 'TAG Heuer', 'Panerai', 'Hublot', 'Zenith', 'Grand Seiko',
+  'Seiko', 'Longines', 'Tissot', 'Oris', 'Hamilton', 'Sinn', 'Nomos', 'Breguet', 'Blancpain', 'Glashutte Original',
+  'Chopard', 'Girard-Perregaux', 'Ulysse Nardin', 'Bell & Ross', 'Richard Mille', 'Bulgari', 'Montblanc',
+  'Citizen', 'Casio', 'G-Shock', 'Doxa', 'Rado', 'Baume & Mercier', 'Frederique Constant', 'Christopher Ward',
+  'Bremont', 'H. Moser & Cie', 'F.P. Journe', 'MB&F', 'Piaget', 'Corum', 'Movado', 'Raymond Weil', 'Ball',
+];
+const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9&]+/g, ' ').trim();
+const BRAND_RES = BRANDS.map((b) => ({ brand: b, re: new RegExp(`(^| )${norm(b).replace(/[&]/g, '\\&')}( |$)`) }));
+// Longer names first so "Grand Seiko" wins over "Seiko".
+BRAND_RES.sort((a, b) => b.brand.length - a.brand.length);
+
+export function brandIn(text = '') {
+  const t = norm(text);
+  for (const { brand, re } of BRAND_RES) if (re.test(t)) return brand;
+  return null;
+}
+
+export function brandFromTitles(titles = []) {
+  const counts = new Map();
+  for (const t of titles) {
+    const b = brandIn(t);
+    if (b) counts.set(b, (counts.get(b) || 0) + 1);
+  }
+  let best = null;
+  for (const [b, n] of counts) if (!best || n > best.n) best = { b, n };
+  return best && best.n / Math.max(titles.length, 1) >= 0.5 ? best.b : null;
+}
+
+// Make sure a brand is present: from item specifics, else titles, else the search text.
+export function withBrand(info, { titles = [], query = '' } = {}) {
+  const brand = info?.brand || brandFromTitles(titles) || brandIn(query);
+  if (!brand) return info || null;
+  const base = info || { name: null, model: null, details: [] };
+  let model = base.model;
+  if (!model && base.name && base.name !== brand) model = base.name.replace(new RegExp(`^${brand}\\s*`, 'i'), '') || null;
+  return { ...base, brand, model, name: [brand, model].filter(Boolean).join(' ') };
+}

@@ -1,5 +1,5 @@
 import { searchWatches, getAuthStatus, lookupWatchName } from './_lib/ebay.js';
-import { nameFromAspects } from './_lib/names.js';
+import { nameFromAspects, withBrand } from './_lib/names.js';
 import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier } from './_lib/analyze.js';
 
 // GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
@@ -70,7 +70,7 @@ export default async function handler(req, res) {
       count: results.length,
       fetched: items.length,
       targetRef: target ? canonRef(target) : null,
-      watch: await namePromise,
+      watch: withBrand(await namePromise, { titles: scoped.map((i) => i.title), query: q }),
       dropped,
       authCheck,
       authUnverified: unverified,

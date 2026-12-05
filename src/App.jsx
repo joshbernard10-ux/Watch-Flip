@@ -203,11 +203,15 @@ export default function App() {
             <section className="summary">
               <div className="summary-head">
                 <div>
-                  <h1 className="ref">{data.targetRef || 'All references'}</h1>
-                  {data.watch?.name && (
+                  <h1 className="ref">
+                    {[data.watch?.brand, data.targetRef].filter(Boolean).join(' ') || 'All references'}
+                  </h1>
+                  {(data.watch?.model || data.watch?.details?.length > 0) && (
                     <p className="watch-name">
-                      {data.watch.name}
-                      {data.watch.details?.length > 0 && <span className="watch-details">, {data.watch.details.join(', ')}</span>}
+                      {data.watch.model}
+                      {data.watch.details?.length > 0 && (
+                        <span className="watch-details">{data.watch.model ? ', ' : ''}{data.watch.details.join(', ')}</span>
+                      )}
                     </p>
                   )}
                   <p className="sub">
