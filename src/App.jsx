@@ -50,7 +50,7 @@ function median(nums) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-const INITIAL = { q: '', brand: '', ref: '', minPrice: '', maxPrice: '', shipOut: '35', authOnly: false, hideRisky: true, includeNoRef: false };
+const INITIAL = { q: '', brand: '', ref: '', minPrice: '', maxPrice: '', shipOut: '35', taxRate: '6', authOnly: false, hideRisky: true, includeNoRef: false };
 
 export default function App() {
   const [form, setForm] = useState(INITIAL);
@@ -93,7 +93,7 @@ export default function App() {
     setFiltersOpen(false);
     try {
       const qs = new URLSearchParams();
-      for (const k of ['q', 'brand', 'ref', 'minPrice', 'maxPrice', 'shipOut']) if (f[k]) qs.set(k, f[k]);
+      for (const k of ['q', 'brand', 'ref', 'minPrice', 'maxPrice', 'shipOut', 'taxRate']) if (f[k]) qs.set(k, f[k]);
       if (f.authOnly) qs.set('authOnly', '1');
       if (f.includeNoRef) qs.set('includeNoRef', '1');
       const res = await fetch(`/api/search?${qs}`);
@@ -357,7 +357,13 @@ function DealRow({ r }) {
       {open && (
         <div className="deal-detail">
           <dl>
-            <div><dt>You pay</dt><dd>{money(r.cost)}{!r.shippingKnown && ' plus shipping'}</dd></div>
+            <div>
+              <dt>You pay</dt>
+              <dd>
+                {money(r.cost)}{!r.shippingKnown && ' plus shipping'}
+                {r.tax > 0 && <><br /><span className="muted">{money(r.subtotal)} + {money(r.tax)} sales tax</span></>}
+              </dd>
+            </div>
             <div>
               <dt>Resale range</dt>
               <dd>
@@ -372,6 +378,18 @@ function DealRow({ r }) {
                 <br />{signed(r.netProfit)} at the median ({pct(r.roi)} return)
               </dd>
             </div>
+            {r.netProfit != null && (
+              <div className="breakdown">
+                <dt>How the median profit adds up</dt>
+                <dd>
+                  <span>Sells for</span><span>{money(r.compPrice)}</span>
+                  <span>eBay fee, incl. on buyer's tax</span><span>−{money(r.feeAtMedian)}</span>
+                  <span>Your shipping</span><span>−{money(r.shipOut)}</span>
+                  <span>You paid, incl. tax</span><span>−{money(r.cost)}</span>
+                  <span className="total">Profit</span><span className="total">{signed(r.netProfit)}</span>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Year</dt>
               <dd>{r.year != null ? <>{r.year} <span className="muted">({r.yearSource === 'details' ? 'from listing details' : 'from the title'})</span></> : 'Not stated'}</dd>
@@ -425,6 +443,9 @@ function FiltersSheet({ open, onClose, form, set, onApply, onReset, canSearch })
           </Field>
           <Field label="Your shipping when you resell" hint="Insured shipping per sale, subtracted from profit.">
             <input inputMode="numeric" value={form.shipOut} onChange={set('shipOut')} tabIndex={t} />
+          </Field>
+          <Field label="Sales tax %" hint="Added to what you pay, and to the sale total eBay charges its fee on. 6% in PA.">
+            <input inputMode="decimal" value={form.taxRate} onChange={set('taxRate')} tabIndex={t} />
           </Field>
           <div className="switches">
             <Switch checked={form.authOnly} onChange={set('authOnly')} t={t}>Only Authenticity Guarantee listings</Switch>

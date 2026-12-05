@@ -219,6 +219,13 @@ button { cursor: pointer; }
 .deal-detail dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; }
 .deal-detail dt { color: var(--text-3); font-size: 0.78rem; margin-bottom: 2px; }
 .deal-detail dd { margin: 0; color: var(--text-2); font-size: 0.875rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.breakdown { grid-column: 1 / -1; }
+.breakdown dd {
+  display: grid; grid-template-columns: max-content max-content; gap: 3px 28px;
+  padding: 10px 14px; border-radius: var(--r); background: var(--panel-2); width: fit-content;
+}
+.breakdown dd span:nth-child(even) { text-align: right; }
+.breakdown .total { color: var(--text); font-weight: 700; padding-top: 4px; border-top: 1px solid var(--line-2); }
 .flags { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .flag { padding: 5px 10px; border-radius: var(--r-sm); font-size: 0.8rem; background: var(--panel-2); color: var(--text-2); }
 .flag-bad { background: var(--bad-bg); color: #ffb3b8; }

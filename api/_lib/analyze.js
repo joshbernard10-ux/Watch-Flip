@@ -130,17 +130,25 @@ export function quantile(nums, q) {
   return a[lo] + (a[hi] - a[lo]) * (pos - lo);
 }
 
-// Net profit if the watch resells at `sale`.
-export function profitAt(sale, cost, shipOut, fees = DEFAULT_FEES) {
-  return round2(sale - ebayFee(sale, fees) - shipOut - cost);
+// eBay charges its final value fee on the total amount of the sale, which includes the
+// sales tax it collects from your buyer. We don't know the buyer's state, so taxRate is
+// used as the estimate.
+export function resaleFee(sale, fees = DEFAULT_FEES, taxRate = 0) {
+  return ebayFee(sale * (1 + taxRate), fees);
+}
+
+// Net profit if the watch resells at `sale` (you offer free, insured shipping = shipOut).
+export function profitAt(sale, cost, shipOut, fees = DEFAULT_FEES, taxRate = 0) {
+  return round2(sale - resaleFee(sale, fees, taxRate) - shipOut - cost);
 }
 
 // ---------- Main analysis ----------
 // items: normalized listings [{ id, title, price, shipping, authGuarantee, ... }]
-// opts: { fees, shipOut, minComps }
+// opts: { fees, shipOut, minComps, taxRate }  taxRate e.g. 0.06 for 6%
 export function analyze(items, opts = {}) {
   const fees = opts.fees || DEFAULT_FEES;
   const shipOut = opts.shipOut ?? 25; // insured outbound shipping estimate
+  const taxRate = opts.taxRate ?? 0; // sales tax you pay when buying (also used for the buyer's tax in the fee)
   const minComps = opts.minComps ?? 3;
 
   const enriched = items.map((it) => {
@@ -151,7 +159,9 @@ export function analyze(items, opts = {}) {
       bucket: compBucket(type),
       cond: condTier(it),
       ref: it.ref ? canonRef(it.ref) : (extractRef(it.title) ? canonRef(extractRef(it.title)) : null),
-      cost: round2(it.price + (it.shipping || 0)),
+      subtotal: round2(it.price + (it.shipping || 0)),
+      tax: round2((it.price + (it.shipping || 0)) * taxRate),
+      cost: round2((it.price + (it.shipping || 0)) * (1 + taxRate)),
     };
   });
 
@@ -192,15 +202,17 @@ export function analyze(items, opts = {}) {
       let netProfit = null;
       let profitLow = null;
       let profitHigh = null;
+      let feeAtMedian = null;
       let roi = null;
       let pctBelow = null;
 
       if (compPrice == null || peers.length < minComps) {
         flags.push('thin_comps');
       } else {
-        netProfit = profitAt(compPrice, it.cost, shipOut, fees);
-        profitLow = profitAt(compLow, it.cost, shipOut, fees);
-        profitHigh = profitAt(compHigh, it.cost, shipOut, fees);
+        netProfit = profitAt(compPrice, it.cost, shipOut, fees, taxRate);
+        profitLow = profitAt(compLow, it.cost, shipOut, fees, taxRate);
+        profitHigh = profitAt(compHigh, it.cost, shipOut, fees, taxRate);
+        feeAtMedian = resaleFee(compPrice, fees, taxRate);
         roi = it.cost > 0 ? round2(netProfit / it.cost) : null;
         pctBelow = round2(1 - it.price / compPrice);
         if (pctBelow >= 0.4) flags.push(it.authGuarantee ? 'very_cheap_check' : 'too_good_to_be_true');
@@ -210,7 +222,7 @@ export function analyze(items, opts = {}) {
       if (it.setType === 'unknown') flags.push('set_unclear');
       if (compBasis === 'any' && peers.some((p) => p.cond !== it.cond)) flags.push('condition_mixed');
 
-      return { ...it, compPrice, compLow, compHigh, compCount: peers.length, compBasis, netProfit, profitLow, profitHigh, roi, pctBelow, flags };
+      return { ...it, compPrice, compLow, compHigh, compCount: peers.length, compBasis, netProfit, profitLow, profitHigh, feeAtMedian, shipOut, taxRate, roi, pctBelow, flags };
     })
     .sort((a, b) => (b.netProfit ?? -Infinity) - (a.netProfit ?? -Infinity));
 }

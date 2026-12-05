@@ -2,7 +2,7 @@ import { searchWatches, getAuthStatus, lookupWatchName } from './_lib/ebay.js';
 import { nameFromAspects, withBrand } from './_lib/names.js';
 import { analyze, extractRef, refMatcher, isNotAWatch, canonRef, condTier, resolveYear } from './_lib/analyze.js';
 
-// GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&includeNoRef=0
+// GET /api/search?q=rolex 126610LN&brand=Rolex&minPrice=5000&maxPrice=15000&ref=126610LN&authOnly=1&shipOut=40&taxRate=6&includeNoRef=0
 export default async function handler(req, res) {
   try {
     const p = req.query || {};
@@ -62,7 +62,9 @@ export default async function handler(req, res) {
       Object.assign(i, resolveYear({ yearAspect: v?.yearAspect, title: i.title }));
     }
 
-    let results = analyze(scoped, { shipOut: num(p.shipOut) ?? 25, minComps: num(p.minComps) ?? 3 });
+    // taxRate comes in as a percent (6 = 6%); default 6% (PA). Clamp to something sane.
+    const taxPct = Math.min(Math.max(num(p.taxRate) ?? 6, 0), 15);
+    let results = analyze(scoped, { shipOut: num(p.shipOut) ?? 25, minComps: num(p.minComps) ?? 3, taxRate: taxPct / 100 });
     if (p.authOnly === '1') results = results.filter((r) => r.authGuarantee);
 
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');

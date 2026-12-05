@@ -51,5 +51,6 @@ To debug one listing, open `/api/debug-auth?id=<item number from the eBay URL>`.
 ## Known limitations
 
 - **Comps are based on active asking prices, not sold prices.** Asking prices run higher than what watches actually sell for, so read the profit numbers as a best case. Sold data needs eBay's Marketplace Insights API, which is restricted. Applying for it is the biggest upgrade available.
-- **The fee tiers in `DEFAULT_FEES` are from memory.** They're 15% up to $1k, 6.5% from $1k to $7.5k, and 3% above that, plus $0.40 per order. Check them against eBay's current watch fee page before trusting the margins.
+- **Fees:** eBay's watch tiers are 15% up to $1k, 6.5% from $1k to $7.5k, and 3% above that, plus $0.40 per order. eBay charges them on the total amount of the sale, which includes the buyer's sales tax, so the app does too. The buyer's tax rate is unknown, so it uses your Sales tax % setting as the estimate.
+- **Sales tax:** what you pay includes sales tax on the price plus shipping. The default is 6% (PA), and you can change it in Filters.
 - Reference numbers are read only from titles. A seller who leaves the ref out of the title lands in the "no ref" pool.
